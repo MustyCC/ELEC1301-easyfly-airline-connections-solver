@@ -60,34 +60,30 @@ def get_connections_data(
     connections_cities_check = []
     connections_data = {}
 
-    # File exists validation block
-    try:
-        raw_connections_data = openpyxl.load_workbook(
-            CONNECTIONS_DATA_PATH, read_only=True
-        )
-    except FileNotFoundError:
-        raise FileNotFoundError(f"ERROR: File {CONNECTIONS_DATA_PATH} does not exist.")
-    except Exception as e:
-        raise Exception(f"An unexpected error occurred: {e}")
+    raw_connections_data = _load_connections_workbook(CONNECTIONS_DATA_PATH)
 
     # Try/Finally block ensures file is closed, required when not using "with" statements
     try:
         for sheet in raw_connections_data.worksheets:
-            curr_airline = sheet.title.replace("_connections", "")
+            _validate_connections_sheet(sheet)
+            cities, curr_connections_data = _extract_connections_data(sheet)
+            cities, curr_connections_data = _merge_duplicate_cities(
+                cities, curr_connections_data
+            )
 
+            # Checks if each sheet in Connections.xlsx has the same cities & same ordering
+            _validate_sheet_cities_consistency(
+                sheet.title, cities, connections_cities_check
+            )
+            if not connections_cities_check:
+                connections_cities_check = cities
+
+            # Add new airline to list of airline names
+            curr_airline = sheet.title.replace("_connections", "")
             if curr_airline not in airline_names:
                 airline_names.append(curr_airline)
 
-            cities, curr_connections_data = _deduplicate_connections_sheet(sheet)
-
-            # Checks if each sheet in Connections.xlsx has the same cities & same ordering
-            if not connections_cities_check:
-                connections_cities_check = cities
-            elif cities != connections_cities_check:
-                raise ValueError(
-                    f"ERROR: Sheet '{sheet.title}' in has different/improper city data. Check {CONNECTIONS_DATA_PATH}"
-                )
-
+            # Assign newly extracted + validated connections data to corresponding airline
             connections_data[curr_airline] = curr_connections_data
     except ValueError as e:
         raise e
@@ -97,40 +93,76 @@ def get_connections_data(
     return airline_names, connections_cities_check, connections_data
 
 
-def _deduplicate_connections_sheet(sheet):
-    """
-    Merges duplicate data entries in connections data.
+def _load_connections_workbook(filepath):
+    """Loads workbook and returns, if it exists at filepath."""
+    try:
+        return openpyxl.load_workbook(filepath, read_only=True)
+    except FileNotFoundError:
+        raise FileNotFoundError(f"ERROR: File {filepath} does not exist.")
+    except Exception as e:
+        raise Exception(f"An unexpected error occurred: {e}")
 
-    Returns list of cities and data separately, index-aligned.
+
+def _validate_connections_sheet(sheet):
     """
-    # Extracts every cell value, automatically adjusted for size of data with values_only
-    # Significantly faster than per-cell data extraction
+    Validates a single sheets structure, shape, and data. Raises ValueError on failure.
+
+    Checks for the following:
+    - City names are the same and in the same order across rows & columns.
+    - Data shape is symmetric (i.e. n x n matrix)
+    - Values are only either 0 or 1.
+    """
     rows = list(sheet.iter_rows(values_only=True))
 
     # Extracts list of cities from sheet from top row (excluding empty top left cell)
     cities = list(rows[0][1:])
+    # Extracts all data from sheet, excludes first row/column and returns everything else
+    data = np.array([row[1:] for row in rows[1:]])
+
     # Ensures city names are symmetrical
     if cities != list(i[0] for i in rows[1:]):
         raise ValueError(
             f"ERROR: Sheet '{sheet.title}' has differing city names across rows & columns."
         )
 
-    # Extracts all data from sheet, excludes first row/column and returns everything else
-    data = np.array([row[1:] for row in rows[1:]])
     # Checks data matrix is symmetric, as specified in Mini Project document
     if data.shape[0] != len(cities) or data.shape[1] != len(cities):
         raise ValueError(
             f"Sheet {sheet.title} is not symmetric: {data.shape} size, but there are {len(cities)} cities."
         )
-    if not np.isin(data, [0, 1]).all():
-        raise ValueError(f"Sheet {sheet.title} contains erroneous data.")
 
-    return _merge_duplicate_cities(cities, data)
+    # Ensures connections data only consists of 0s & 1s (i.e. boolean data)
+    if not np.isin(data, [0, 1]).all():
+        raise ValueError(f"Sheet {sheet.title} contains non-boolean data.")
+
+
+def _extract_connections_data(sheet):
+    rows = list(sheet.iter_rows(values_only=True))
+
+    # Extracts list of cities from sheet from top row (excluding empty top left cell)
+    cities = list(rows[0][1:])
+    # Extracts all data from sheet, excludes first row/column and returns everything else
+    data = np.array([row[1:] for row in rows[1:]])
+
+    return cities, data
+
+
+def _validate_sheet_cities_consistency(sheet_title, cities, connections_cities_check):
+    """Checks that city names across sheets are consistent."""
+    if connections_cities_check and cities != connections_cities_check:
+        raise ValueError(
+            f"ERROR: Sheet '{sheet_title}' in has different/improper city data."
+        )
 
 
 def _merge_duplicate_cities(cities, data):
     """
     Merges rows & columns for cities that appear more than once.
+
+    Any cities that are seen multiple times in Connections data have
+    their connections data merged, under the assumption that a passenger
+    could trivially commute between airports in the same city to take
+    advantage of the other airports' connections.
     """
     unique_cities = {}
     duplicates = []
@@ -269,10 +301,6 @@ def plot_airline_costs(airline_costs, origin_city):
     fig.suptitle(f"Total Ticket Price and Fuel Consumption for Airport: {origin_city}")
     fig.tight_layout()
     plt.show()
-
-
-def calculate_airline_costs(i, j):
-    pass
 
 
 def main():

@@ -10,40 +10,9 @@ AIRPORTS_DATA_PATH = "./data/Airports.csv"
 CONNECTIONS_DATA_PATH = "./data/Connections.xlsx"
 
 
-def calculate_distances_from_origin(
-    origin_airport, airport_data, airport_coordinates
-) -> tuple[np.ndarray, dict[str, np.float64]]:
-    distances_from_origin_array = _calculate_airport_distance(
-        airport_data[origin_airport]["Latitude"],
-        airport_data[origin_airport]["Longitude"],
-        airport_coordinates,
-    )
-    distances_from_origin_dict = {}
-    for city, distance in zip(list(airport_data.keys()), distances_from_origin_array):
-        distances_from_origin_dict[city] = distance
-
-    return distances_from_origin_array, distances_from_origin_dict
-
-
-def _calculate_airport_distance(
-    origin_lat: float, origin_lon: float, coords_rad: np.ndarray
-) -> np.ndarray:
-    # Haversine formula
-    dlat = coords_rad[:, 0] - origin_lat
-    dlon = coords_rad[:, 1] - origin_lon
-    a = (
-        np.sin(dlat / 2) ** 2
-        + np.cos(origin_lat) * np.cos(coords_rad[:, 0]) * np.sin(dlon / 2) ** 2
-    )
-    c = 2 * np.arctan2(np.sqrt(a), np.sqrt(1 - a))
-
-    # Earth radius in kilometers
-    R = 6371.0
-    distances = R * c
-    return distances
-
-
-def get_airport_data() -> tuple[list[str], dict[str, dict[str, float]], np.ndarray]:
+def get_airport_data(
+    AIRPORTS_DATA_PATH=AIRPORTS_DATA_PATH,
+) -> tuple[list[str], dict[str, dict[str, float]], np.ndarray]:
     """
     Parses and returns airport names and location data. Coordinates in radians.
     """
@@ -65,7 +34,9 @@ def get_airport_data() -> tuple[list[str], dict[str, dict[str, float]], np.ndarr
     return airport_cities_check, airport_data, airport_coords_rad
 
 
-def get_airline_data():
+def get_airline_data(
+    AIRLINE_DATA_PATH=AIRLINE_DATA_PATH,
+) -> tuple[list[str], dict[str, dict]]:
     airline_names = []
     airline_data = {}
     with open(AIRLINE_DATA_PATH, mode="r") as file:
@@ -82,42 +53,77 @@ def get_airline_data():
     return airline_names, airline_data
 
 
-def get_connections_data() -> tuple[list, list, dict]:
+def get_connections_data(
+    CONNECTIONS_DATA_PATH=CONNECTIONS_DATA_PATH,
+) -> tuple[list, list, dict[str, np.ndarray]]:
     airline_names = []
     connections_cities_check = []
     connections_data = {}
-    raw_connections_data = openpyxl.load_workbook(CONNECTIONS_DATA_PATH)
-    for sheet in raw_connections_data.worksheets:
-        curr_airline = sheet.title.replace("_connections", "")
 
-        if curr_airline not in airline_names:
-            airline_names.append(curr_airline)
+    # File exists validation block
+    try:
+        raw_connections_data = openpyxl.load_workbook(
+            CONNECTIONS_DATA_PATH, read_only=True
+        )
+    except FileNotFoundError:
+        raise FileNotFoundError(f"ERROR: File {CONNECTIONS_DATA_PATH} does not exist.")
+    except Exception as e:
+        raise Exception(f"An unexpected error occurred: {e}")
 
-        cities, curr_connections_data = _deduplicate_connections_sheet(sheet)
+    # Try/Finally block ensures file is closed, required when not using "with" statements
+    try:
+        for sheet in raw_connections_data.worksheets:
+            curr_airline = sheet.title.replace("_connections", "")
 
-        # Checks if each sheet in Connections.xlsx has the same cities & same ordering
-        if not connections_cities_check:
-            connections_cities_check = cities
-        elif cities != connections_cities_check:
-            raise ValueError(f"Sheet {sheet.title} has different/improper city data.")
+            if curr_airline not in airline_names:
+                airline_names.append(curr_airline)
 
-        connections_data[curr_airline] = curr_connections_data
+            cities, curr_connections_data = _deduplicate_connections_sheet(sheet)
+
+            # Checks if each sheet in Connections.xlsx has the same cities & same ordering
+            if not connections_cities_check:
+                connections_cities_check = cities
+            elif cities != connections_cities_check:
+                raise ValueError(
+                    f"ERROR: Sheet '{sheet.title}' in has different/improper city data. Check {CONNECTIONS_DATA_PATH}"
+                )
+
+            connections_data[curr_airline] = curr_connections_data
+    except ValueError as e:
+        raise e
+    finally:
+        raw_connections_data.close()
 
     return airline_names, connections_cities_check, connections_data
 
 
 def _deduplicate_connections_sheet(sheet):
-    rows = sheet.max_row
-    cols = sheet.max_column
+    """
+    Merges duplicate data entries in connections data.
 
-    cities = [sheet.cell(1, c).value for c in range(2, cols + 1)]
+    Returns list of cities and data separately, index-aligned.
+    """
+    # Extracts every cell value, automatically adjusted for size of data with values_only
+    # Significantly faster than per-cell data extraction
+    rows = list(sheet.iter_rows(values_only=True))
 
-    data = np.array(
-        [
-            [sheet.cell(r, c).value for c in range(2, cols + 1)]
-            for r in range(2, rows + 1)
-        ]
-    )
+    # Extracts list of cities from sheet from top row (excluding empty top left cell)
+    cities = list(rows[0][1:])
+    # Ensures city names are symmetrical
+    if cities != list(i[0] for i in rows[1:]):
+        raise ValueError(
+            f"ERROR: Sheet '{sheet.title}' has differing city names across rows & columns."
+        )
+
+    # Extracts all data from sheet, excludes first row/column and returns everything else
+    data = np.array([row[1:] for row in rows[1:]])
+    # Checks data matrix is symmetric, as specified in Mini Project document
+    if data.shape[0] != len(cities) or data.shape[1] != len(cities):
+        raise ValueError(
+            f"Sheet {sheet.title} is not symmetric: {data.shape} size, but there are {len(cities)} cities."
+        )
+    if not np.isin(data, [0, 1]).all():
+        raise ValueError(f"Sheet {sheet.title} contains erroneous data.")
 
     return _merge_duplicate_cities(cities, data)
 
@@ -151,6 +157,39 @@ def _merge_duplicate_cities(cities, data):
     return cities, data
 
 
+def calculate_distances_from_origin(
+    origin_airport: str, airport_data: dict, airport_coordinates: np.ndarray
+) -> tuple[np.ndarray | list, dict[str, np.float64 | float]]:
+    distances_from_origin_array = _calculate_airport_distance(
+        airport_data[origin_airport]["Latitude"],
+        airport_data[origin_airport]["Longitude"],
+        airport_coordinates,
+    )
+    distances_from_origin_dict = {}
+    for city, distance in zip(list(airport_data.keys()), distances_from_origin_array):
+        distances_from_origin_dict[city] = distance
+
+    return distances_from_origin_array, distances_from_origin_dict
+
+
+def _calculate_airport_distance(
+    origin_lat: float, origin_lon: float, coords_rad: np.ndarray
+) -> np.ndarray:
+    # Haversine formula
+    dlat = coords_rad[:, 0] - origin_lat
+    dlon = coords_rad[:, 1] - origin_lon
+    a = (
+        np.sin(dlat / 2) ** 2
+        + np.cos(origin_lat) * np.cos(coords_rad[:, 0]) * np.sin(dlon / 2) ** 2
+    )
+    c = 2 * np.arctan2(np.sqrt(a), np.sqrt(1 - a))
+
+    # Earth radius in kilometers
+    R = 6371.0
+    distances = R * c
+    return distances
+
+
 def calculate_flight_costs(
     distance: float, speed: int, fuel_f: float, price_f: float
 ) -> tuple[float, float, float]:
@@ -166,8 +205,13 @@ def calculate_flight_costs(
 
 
 def construct_time_of_flight_matrix(
-    airlines, airline_data, cities, connections_data, distances_from_origin, origin
-):
+    airlines: list[str],
+    airline_data: dict[str, dict],
+    cities: list[str],
+    connections_data: dict,
+    distances_from_origin: np.ndarray | list,
+    origin: str,
+) -> np.ndarray:
     time_of_flight_matrix = np.full((len(airlines), len(cities)), np.inf)
 
     for i, airline in enumerate(airlines):
@@ -179,6 +223,26 @@ def construct_time_of_flight_matrix(
                 )
 
     return time_of_flight_matrix
+
+
+def calculate_airline_fuel_price(
+    airlines: list[str],
+    airline_data: dict[str, dict],
+    distances: dict[str, np.float64 | float],
+    cities: list[str],
+    optimal_indices: np.ndarray | list,
+) -> dict[str, dict[str, np.float64 | float]]:
+    airline_costs = {}
+    for i, airline in enumerate(airlines):
+        airline_costs[airline] = {
+            "Fuel": (
+                distances[cities[optimal_indices[i]]] * airline_data[airline]["f"]
+            ),
+            "Price": (
+                distances[cities[optimal_indices[i]]] * airline_data[airline]["p"]
+            ),
+        }
+    return airline_costs
 
 
 def plot_airline_costs(airline_costs, origin_city):
@@ -212,11 +276,18 @@ def calculate_airline_costs(i, j):
 
 
 def main():
-    cities_check_airport, airport_data, airport_coordinates_rad = get_airport_data()
-    airlines_check_airlines, airline_data = get_airline_data()
-    airlines_check_connections, cities_check_connections, connections_data = (
-        get_connections_data()
-    )
+    try:
+        cities_check_airport, airport_data, airport_coordinates_rad = get_airport_data()
+        airlines_check_airlines, airline_data = get_airline_data()
+        airlines_check_connections, cities_check_connections, connections_data = (
+            get_connections_data()
+        )
+    except ValueError as e:
+        print(e)
+        exit()
+    except FileNotFoundError as e:
+        print(e)
+        exit()
 
     origin_airport_city = "Oslo"
 
@@ -245,19 +316,13 @@ def main():
 
     row_indices, col_indices = linear_sum_assignment(time_of_flight_matrix)
 
-    airline_costs = {}
-    for i, airline in enumerate(valid_airlines):
-        print(airline, cities_check_connections[col_indices[i]])
-        airline_costs[airline] = {
-            "Fuel": (
-                distances_from_origin_dict[cities_check_connections[col_indices[i]]]
-                * airline_data[airline]["f"]
-            ),
-            "Price": (
-                distances_from_origin_dict[cities_check_connections[col_indices[i]]]
-                * airline_data[airline]["p"]
-            ),
-        }
+    airline_costs = calculate_airline_fuel_price(
+        valid_airlines,
+        airline_data,
+        distances_from_origin_dict,
+        cities_check_connections,
+        col_indices,
+    )
 
     plot_airline_costs(airline_costs, origin_airport_city)
 

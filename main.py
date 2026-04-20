@@ -10,8 +10,21 @@ AIRPORTS_DATA_PATH = "./data/Airports.csv"
 CONNECTIONS_DATA_PATH = "./data/Connections.xlsx"
 
 
-def verify_city_data_consistency(cities_CHECK_airport, cities_CHECK_connections):
-    if cities_CHECK_airport != cities_CHECK_connections:
+def verify_city_data_consistency(airport_cities_CHECK, connections_cities_CHECK):
+    """Verifies that Airport and Connections data reference the same cities.
+
+    Ensures the city lists extracted from both data sources are identical
+    in content and ordering, so that later matrix construction can safely
+    assume they are referencing the same cities across both data sources.
+
+    Args:
+        airport_cities_CHECK: List of cities extracted from Airport data.
+        connections_cities_CHECK: List of cities extracted from Connections data.
+
+    Raises:
+        ValueError: If the two city lists differ in content or ordering.
+    """
+    if airport_cities_CHECK != connections_cities_CHECK:
         raise ValueError(
             "Airport data and Connections data are not aligned. Check that both data sources refer to the same cities."
         )
@@ -20,6 +33,30 @@ def verify_city_data_consistency(cities_CHECK_airport, cities_CHECK_connections)
 def calculate_distances_from_origin(
     origin_airport: str, airport_data: dict, airport_coordinates: np.ndarray
 ) -> tuple[np.ndarray | list, dict[str, np.float64 | float]]:
+    """Calculates distances from a given origin airport to every other city.
+
+    Applies the Haversine formula to the full airport coordinates array
+    to produce distances (in km) from the origin to every city. Returned
+    both as an array (index-aligned with airport_data) and as a city-keyed
+    dict for easy reference by name.
+
+    Args:
+        origin_airport: Name of the city being treated as the origin airport.
+        airport_data: Dict mapping each city to its latitude and longitude
+            coordinates (in radians).
+        airport_coordinates: Array of shape (num_cities, 2) containing
+            latitude/longitude pairs in radians, index-aligned with
+            airport_data.
+
+    Returns:
+        A tuple (distances_from_origin_array, distances_from_origin_dict)
+        containing the same distances, structured differently:
+
+        - distances_from_origin_array: Array of distances from the
+          origin to every city, in kilometres.
+        - distances_from_origin_dict: Dict mapping each city to its
+          distance from the origin, in kilometres.
+    """
     distances_from_origin_array = _calculate_airport_distance(
         airport_data[origin_airport]["Latitude"],
         airport_data[origin_airport]["Longitude"],
@@ -35,6 +72,22 @@ def calculate_distances_from_origin(
 def _calculate_airport_distance(
     origin_lat: float, origin_lon: float, coords_rad: np.ndarray
 ) -> np.ndarray:
+    """Calculates distances between 2 sets of radian coordinates via the Haversine formula.
+
+    Given some origin coordinates and an array of destination coordinates
+    (all in radians), returns the distance in kilometres to each destination.
+    Earth radius is taken as 6371.0 km.
+
+    Args:
+        origin_lat: Latitude of the origin airport, in radians.
+        origin_lon: Longitude of the origin airport, in radians.
+        coords_rad: Array of shape (num_cities, 2) containing
+            latitude/longitude pairs in radians.
+
+    Returns:
+        Array of distances from the origin to every coordinate in
+        coords_rad, in kilometres.
+    """
     # Haversine formula
     dlat = coords_rad[:, 0] - origin_lat
     dlon = coords_rad[:, 1] - origin_lon
@@ -55,8 +108,22 @@ def calculate_flight_costs(
 ) -> tuple[float, float, float]:
     """Calculates time of flight, fuel price and ticket price, given airline parameters.
 
+    Applies the standard formulae for a single airline/route pair:
+    flight_time = distance / speed, fuel_price = distance * fuel_f,
+    and ticket_price = distance * price_f.
+
     Args:
-        distance:
+        distance: Distance of the route, in kilometres.
+        speed: Airline's speed, in km/h.
+        fuel_f: Airline's fuel factor (fuel cost per km).
+        price_f: Airline's ticket price factor (ticket price per km).
+
+    Returns:
+        A tuple (flight_time, fuel_price, ticket_price):
+
+        - flight_time: Duration of the flight, in hours.
+        - fuel_price: Total fuel cost for the route.
+        - ticket_price: Total ticket price for the route.
     """
 
     flight_time = distance / speed
@@ -74,6 +141,29 @@ def construct_time_of_flight_matrix(
     distances_from_origin: np.ndarray | list,
     origin: str,
 ) -> np.ndarray:
+    """Constructs a time-of-flight cost matrix from the origin to every city.
+
+    For each airline & destination pair, checks the airline's connections
+    data to see if a direct route from the origin exists. If so, computes
+    the time-of-flight as distance / speed; otherwise leaves the entry as
+    np.inf so that the Hungarian Algorithm will ignore that assignment.
+
+    Args:
+        airlines: List of valid airlines to include in the matrix.
+        airline_data: Dict of every airline alongside its corresponding
+            speed, fuel factor (f), and price factor (p).
+        cities: List of every valid city from the dataset.
+        connections_data: Dict mapping each airline to its connections
+            matrix, where a value of 1 indicates a route exists.
+        distances_from_origin: Distances from the origin to every city,
+            index-aligned with cities.
+        origin: Name of the city being treated as the origin airport.
+
+    Returns:
+        A time-of-flight matrix of shape (len(airlines), len(cities)).
+        Entry [i][j] is the flight time for airline i to city j, in hours,
+        or np.inf if no direct route exists from the origin.
+    """
     time_of_flight_matrix = np.full((len(airlines), len(cities)), np.inf)
 
     for i, airline in enumerate(airlines):
@@ -87,7 +177,7 @@ def construct_time_of_flight_matrix(
     return time_of_flight_matrix
 
 
-def calculate_airline_fuel_price(
+def calculate_airline_fuel_and_ticket(
     airlines: list[str],
     airline_data: dict[str, dict[str, int | float]],
     distances: dict[str, np.float64 | float],
@@ -97,8 +187,8 @@ def calculate_airline_fuel_price(
     """Calculates fuel and ticket prices for a set of optimal routes.
 
     Uses the given fuel/ticket price formulae to calculate fuel
-    and ticket prices for a given set of routes. Routes will generally
-    be the optimal route calculated for each airline.
+    and ticket prices for a given set of routes, dictated by optimal_indices.
+    Routes will generally be the optimal route calculated for each airline.
 
     Args:
         airlines: A list of strings of all airlines considered valid
@@ -190,7 +280,7 @@ def compute_optimal_airline_costs(
     # Hungarian Algorithm minimises total time-of-flight across all airline assignments
     row_indices, col_indices = linear_sum_assignment(time_of_flight_matrix)
 
-    airline_costs = calculate_airline_fuel_price(
+    airline_costs = calculate_airline_fuel_and_ticket(
         valid_airlines,
         airline_data,
         distances_from_origin_dict,
@@ -202,6 +292,17 @@ def compute_optimal_airline_costs(
 
 
 def plot_airline_costs(airline_costs, origin_city):
+    """Plots total ticket price and fuel consumption per airline.
+
+    Produces a grouped bar chart with two y-axis': ticket price on
+    the left axis, fuel consumption on the right. Used to visualise
+    the output of compute_optimal_airline_costs for a given origin.
+
+    Args:
+        airline_costs: Dict mapping each airline to its optimal fuel
+            and ticket prices, as returned by compute_optimal_airline_costs.
+        origin_city: Name of the origin city, used in the chart title.
+    """
     airlines = list(airline_costs.keys())
     fuel = [airline_costs[a]["Fuel"] for a in airlines]
     prices = [airline_costs[a]["Price"] for a in airlines]
@@ -230,13 +331,15 @@ def plot_airline_costs(airline_costs, origin_city):
 def main():
     try:
         # Parsing airport, airline, and connections data
-        cities_check_airport, airport_data, airport_coordinates_rad = get_airport_data()
-        airlines_check_airlines, airline_data = get_airline_data()
-        airlines_check_connections, cities_check_connections, connections_data = (
+        airport_cities_CHECK, airport_data, airport_coordinates_rad = get_airport_data()
+        airlines_airlines_CHECK, airline_data = get_airline_data()
+        connections_airlines_CHECK, connections_cities_CHECK, connections_data = (
             get_connections_data()
         )
         # Verifying city data is consistent between airport and connections data
-        verify_city_data_consistency(cities_check_airport, cities_check_connections)
+        verify_city_data_consistency(airport_cities_CHECK, connections_cities_CHECK)
+        # Creates canonical, simpler variable to reference for a list of valid cities
+        cities = connections_cities_CHECK
     except ValueError as e:
         print(e)
         exit()
@@ -247,7 +350,8 @@ def main():
         print(e)
         exit()
 
-    origin_airport_city = select_city(cities_check_connections)
+    # Calls the questionary-based input module from city_selector.py
+    origin_airport_city = select_city(cities)
 
     if origin_airport_city is None:
         print("No city selected.")
@@ -255,12 +359,15 @@ def main():
 
     # Only constructing time-of-flight/cost matrices for airlines that have both Airline and Connections data
     valid_airlines = [
-        a for a in airlines_check_airlines if a in airlines_check_connections
+        a for a in airlines_airlines_CHECK if a in connections_airlines_CHECK
     ]
 
+    # Returns fuel & ticket prices for every airline from an origin city,
+    # after having minimised time-of-flight for all airlines from the origin
+    # airport.
     airline_costs = compute_optimal_airline_costs(
         origin_airport_city,
-        cities_check_connections,
+        cities,
         airport_data,
         airport_coordinates_rad,
         airline_data,

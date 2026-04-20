@@ -3,11 +3,32 @@ from traceback import format_tb
 
 import numpy as np
 import openpyxl
-from openpyxl.worksheet.worksheet import Worksheet
 
 AIRLINE_DATA_PATH = "./data/Airlines.csv"
 AIRPORTS_DATA_PATH = "./data/Airports.csv"
 CONNECTIONS_DATA_PATH = "./data/Connections.xlsx"
+
+
+def verify_city_data_consistency(
+    airport_cities_CHECK: list[str], connections_cities_CHECK: list[str]
+) -> None:
+    """Verifies that Airport and Connections data reference the same cities.
+
+    Ensures the city lists extracted from both data sources are identical
+    in content and ordering, so that later matrix construction can safely
+    assume they are referencing the same cities across both data sources.
+
+    Args:
+        airport_cities_CHECK: List of cities extracted from Airport data.
+        connections_cities_CHECK: List of cities extracted from Connections data.
+
+    Raises:
+        ValueError: If the two city lists differ in content or ordering.
+    """
+    if airport_cities_CHECK != connections_cities_CHECK:
+        raise ValueError(
+            "Airport data and Connections data are not aligned. Check that both data sources refer to the same cities."
+        )
 
 
 def get_airport_data(
@@ -27,23 +48,25 @@ def get_airport_data(
     Returns:
         A tuple '(cities, airport_data, airport_coords_rad)':
 
-        - cities: List of unique city names, preserving the order of
-          first appearance in the file.
+        - airport_cities_CHECK: List of unique city names extracted from
+            the Airports dataset, preserving the order of first appearance
+            in the file. Used to cross-check against city lists extracted
+            from other data sources.
         - airport_data: Dict mapping each city to a dict with keys
-          'Latitude' and 'Longitude', both in radians. Example:
+            'Latitude' and 'Longitude', both in radians. Example:
 
             {'London': {'Latitude': 0.899, 'Longitude': -0.002},
              'Paris':  {'Latitude': 0.852, 'Longitude':  0.041}}
 
-        - airport_coords_rad: Array of shape (len(cities), 2) containing
-          latitude/longitude pairs in radians, index-aligned with
-          'cities'.
+        - airport_coords_rad: Array of shape (len(airport_cities_CHECK), 2)
+            containing latitude/longitude pairs in radians, index-aligned
+            with 'airport_cities_CHECK'.
 
     Raises:
         ValueError: If a row contains non-numeric latitude or longitude.
         FileNotFoundError: If 'AIRPORTS_DATA_PATH' does not exist.
     """
-    airport_cities_check = []
+    airport_cities_CHECK = []
     airport_coords_deg = []
     airport_data = {}
     with open(AIRPORTS_DATA_PATH, mode="r") as file:
@@ -51,16 +74,16 @@ def get_airport_data(
         for i in raw_airport_data:
             _validate_airport_data(i)
 
-            if i["City"] not in airport_cities_check:
-                airport_cities_check.append(i["City"])
+            if i["City"] not in airport_cities_CHECK:
+                airport_cities_CHECK.append(i["City"])
                 airport_coords_deg.append([float(i["Latitude"]), float(i["Longitude"])])
 
     airport_coords_rad = np.radians(np.array(airport_coords_deg))
 
-    for city, coord in zip(airport_cities_check, airport_coords_rad):
+    for city, coord in zip(airport_cities_CHECK, airport_coords_rad):
         airport_data[city] = {"Latitude": coord[0], "Longitude": coord[1]}
 
-    return airport_cities_check, airport_data, airport_coords_rad
+    return airport_cities_CHECK, airport_data, airport_coords_rad
 
 
 def _validate_airport_data(
@@ -112,13 +135,15 @@ def get_airline_data(
             contain the headers 'Airlines', 'Speed', 'f', and 'p'.
 
     Returns:
-        A tuple '(airline_names, airline_data)':
+        A tuple '(airlines_airlines_CHECK, airline_data)':
 
-        - airline_names: List of unique airline names, preserving the
-          order of first appearance in the file.
+        - airlines_airlines_CHECK: List of unique airline names
+            extracted from the Airlines dataset, preserving the order
+            of first appearance in the file. Used to cross-check
+            against airline lists extracted from other data sources.
         - airline_data: Dict mapping each airline to a dict with keys
-          'Speed' (int, km/h), 'f' (float, fuel cost per km), and
-          'p' (float, ticket price per km). Example:
+            'Speed' (int, km/h), 'f' (float, fuel cost per km), and
+            'p' (float, ticket price per km). Example:
 
             {'Golden Global': {'Speed': 850, 'f': 0.9, 'p': 1.3},
              'Blue Wings':    {'Speed': 780, 'f': 1.1, 'p': 1.2}}
@@ -128,22 +153,22 @@ def get_airline_data(
             non-numeric fuel or price factor.
         FileNotFoundError: If 'AIRLINE_DATA_PATH' does not exist.
     """
-    airline_names = []
+    airlines_airlines_CHECK = []
     airline_data = {}
     with open(AIRLINE_DATA_PATH, mode="r") as file:
         raw_airline_data = csv.DictReader(file)
         for i in raw_airline_data:
             _validate_airline_data(i)
 
-            if i["Airlines"] not in airline_names:
-                airline_names.append(i["Airlines"])
+            if i["Airlines"] not in airlines_airlines_CHECK:
+                airlines_airlines_CHECK.append(i["Airlines"])
 
             airline_data[i["Airlines"]] = {
                 "Speed": int(i["Speed"]),
                 "f": float(i["f"]),
                 "p": float(i["p"]),
             }
-    return airline_names, airline_data
+    return airlines_airlines_CHECK, airline_data
 
 
 def _validate_airline_data(
@@ -183,7 +208,7 @@ def _validate_airline_data(
 
 def get_connections_data(
     CONNECTIONS_DATA_PATH=CONNECTIONS_DATA_PATH,
-) -> tuple[list[str], list[str], dict[str, np.ndarray]]:
+) -> tuple[list[str], list[str], list[np.ndarray]]:
     """Loads per-airline connection matrices from an Excel workbook.
 
     Opens the workbook in read-only mode and, for each sheet, validates
@@ -200,18 +225,24 @@ def get_connections_data(
             city names as its first row and first column.
 
     Returns:
-        A tuple '(airline_names, cities, connections_data)':
+        A tuple '(connections_airlines_CHECK, connections_cities_CHECK, connections_data)':
 
-        - airline_names: List of unique airlines, in the order their
-          sheets appear in the workbook.
-        - cities: List of unique city names, shared by every sheet
-          after duplicate merging.
-        - connections_data: Dict mapping each airline to its
-          connections matrix of shape (len(cities), len(cities)),
-          where '1' indicates a route exists between the pair. Example:
+        - connections_airlines_CHECK: List of unique airlines extracted
+            from the Connections dataset, in the order their sheets
+            appear in the workbook. Used to cross-check against airline
+            lists extracted from other data sources.
+        - connections_cities_CHECK: List of unique city names extracted
+            from the Connections dataset, shared by every sheet after
+            duplicate merging. Used to cross-check against city lists
+            extracted from other data sources.
+        - connections_data: List of per-airline connections matrices,
+            each of shape
+            (len(connections_cities_CHECK), len(connections_cities_CHECK)),
+            where '1' indicates a route exists between the pair.
+            Index-aligned with 'connections_airlines_CHECK'. Example:
 
-            {'Golden Global': array([[0, 1, 0], [1, 0, 1], [0, 1, 0]]),
-             'Blue Wings':    array([[0, 0, 1], [0, 0, 1], [1, 1, 0]])}
+            [array([[0, 1, 0], [1, 0, 1], [0, 1, 0]]),  # Golden Global
+             array([[0, 0, 1], [0, 0, 1], [1, 1, 0]])]  # Blue Wings
 
     Raises:
         ValueError: If a sheet has mismatched row/column city names,
@@ -219,39 +250,39 @@ def get_connections_data(
             cities that differ from those of preceding sheets.
         FileNotFoundError: If 'CONNECTIONS_DATA_PATH' does not exist.
     """
-    airline_names = []
-    connections_cities_check = []
-    connections_data = {}
+    connections_airlines_CHECK = []
+    connections_cities_CHECK = []
+    connections_data = []
 
     raw_connections_data = _load_connections_workbook(CONNECTIONS_DATA_PATH)
 
     # Try/Finally block ensures file is closed, required when not using "with" statements
     try:
         for sheet in raw_connections_data.worksheets:
-            _validate_connections_sheet(sheet)
-            cities, curr_connections_data = _extract_connections_data(sheet)
+            sheet_data = list(sheet.iter_rows(values_only=True))
+
+            _validate_connections_sheet(sheet_data, sheet.title)
+            cities, curr_connections_data = _extract_connections_data(sheet_data)
             cities, curr_connections_data = _merge_duplicate_cities(
                 cities, curr_connections_data
             )
 
             # Checks if each sheet in Connections.xlsx has the same cities & same ordering
             _validate_sheet_cities_consistency(
-                sheet.title, cities, connections_cities_check
+                sheet.title, cities, connections_cities_CHECK
             )
-            if not connections_cities_check:
-                connections_cities_check = cities
+            if not connections_cities_CHECK:
+                connections_cities_CHECK = cities
 
-            # Add new airline to list of airline names
+            # Add new airline & its connections matrix to their parallel lists
             curr_airline = sheet.title.replace("_connections", "")
-            if curr_airline not in airline_names:
-                airline_names.append(curr_airline)
-
-            # Assign newly extracted + validated connections data to corresponding airline
-            connections_data[curr_airline] = curr_connections_data
+            if curr_airline not in connections_airlines_CHECK:
+                connections_airlines_CHECK.append(curr_airline)
+                connections_data.append(curr_connections_data)
     finally:
         raw_connections_data.close()
 
-    return airline_names, connections_cities_check, connections_data
+    return connections_airlines_CHECK, connections_cities_CHECK, connections_data
 
 
 def _load_connections_workbook(filepath) -> openpyxl.Workbook:
@@ -282,7 +313,7 @@ def _load_connections_workbook(filepath) -> openpyxl.Workbook:
         raise Exception(f"An unexpected error occurred: {e}")
 
 
-def _validate_connections_sheet(sheet: Worksheet) -> None:
+def _validate_connections_sheet(sheet_data: list[tuple], sheet_title: str) -> None:
     """Validates a single sheet's structure, shape, and data.
 
     Checks for the following:
@@ -291,38 +322,41 @@ def _validate_connections_sheet(sheet: Worksheet) -> None:
     - Values are only either 0 or 1.
 
     Args:
-        sheet: A worksheet from the connections workbook, whose top
-            row and left column contain city names and whose remaining
-            cells contain the connections matrix.
+        sheet_data: Parsed rows of the worksheet, as returned by
+            'list(sheet.iter_rows(values_only=True))'. The top-left
+            cell is assumed empty, the first row and first column
+            list the city names, and the remaining cells form the
+            connections matrix.
+        sheet_title: Name of the sheet being validated, included in
+            the error message for easier troubleshooting.
 
     Raises:
         ValueError: If any of the above checks fail.
     """
-    rows = list(sheet.iter_rows(values_only=True))
 
     # Extracts list of cities from sheet from top row (excluding empty top left cell)
-    cities = list(rows[0][1:])
+    cities = list(sheet_data[0][1:])
     # Extracts all data from sheet, excludes first row/column and returns everything else
-    data = np.array([row[1:] for row in rows[1:]])
+    data = np.array([row[1:] for row in sheet_data[1:]])
 
     # Ensures city names are symmetrical
-    if cities != list(i[0] for i in rows[1:]):
+    if cities != list(i[0] for i in sheet_data[1:]):
         raise ValueError(
-            f"ERROR: Sheet '{sheet.title}' has differing city names across rows & columns."
+            f"ERROR: Sheet '{sheet_title}' has differing city names across rows & columns."
         )
 
     # Checks data matrix is symmetric, as specified in Mini Project document
     if data.shape[0] != len(cities) or data.shape[1] != len(cities):
         raise ValueError(
-            f"Sheet {sheet.title} is not symmetric: {data.shape} size, but there are {len(cities)} cities."
+            f"Sheet {sheet_title} is not symmetric: {data.shape} size, but there are {len(cities)} cities."
         )
 
     # Ensures connections data only consists of 0s & 1s (i.e. boolean data)
     if not np.isin(data, [0, 1]).all():
-        raise ValueError(f"Sheet {sheet.title} contains non-boolean data.")
+        raise ValueError(f"Sheet {sheet_title} contains non-boolean data.")
 
 
-def _extract_connections_data(sheet: Worksheet) -> tuple[list[str], np.ndarray]:
+def _extract_connections_data(sheet_data: list[tuple]) -> tuple[list[str], np.ndarray]:
     """Extracts the city list and connections matrix from a sheet.
 
     Strips the header row and header column (which list the city
@@ -330,38 +364,38 @@ def _extract_connections_data(sheet: Worksheet) -> tuple[list[str], np.ndarray]:
     remaining boolean data.
 
     Args:
-        sheet: A validated worksheet from the connections workbook.
-            The top-left cell is assumed empty, the first row and
-            first column list the city names, and the remaining cells
-            form the connections matrix.
+        sheet_data: Parsed rows of a validated worksheet, as returned
+            by 'list(sheet.iter_rows(values_only=True))'. The top-left
+            cell is assumed empty, the first row and first column
+            list the city names, and the remaining cells form the
+            connections matrix.
 
     Returns:
         A tuple '(cities, data)':
 
         - cities: List of city names taken from the top row,
-          index-aligned with the columns of 'data'.
+            index-aligned with the columns of 'data'.
         - data: Connections matrix of shape (len(cities), len(cities))
-          with entries of '0' or '1'.
+            with entries of '0' or '1'.
     """
-    rows = list(sheet.iter_rows(values_only=True))
 
     # Extracts list of cities from sheet from top row (excluding empty top left cell)
-    cities = [str(c) for c in rows[0][1:]]
+    cities = [str(c) for c in sheet_data[0][1:]]
     # Extracts all data from sheet, excludes first row/column and returns everything else
-    data = np.array([row[1:] for row in rows[1:]])
+    data = np.array([row[1:] for row in sheet_data[1:]])
 
     return cities, data
 
 
 def _validate_sheet_cities_consistency(
-    sheet_title: str, cities: list[str], connections_cities_check: list[str]
+    sheet_title: str, cities: list[str], connections_cities_CHECK: list[str]
 ) -> None:
     """Checks that city names across sheets are consistent.
 
     Used while iterating through the sheets of the connections
     workbook to confirm that every airline's connection matrix is
     indexed by the same cities in the same order. On the first sheet
-    'connections_cities_check' will be empty, so no comparison is
+    'connections_cities_CHECK' will be empty, so no comparison is
     made; all other sheets are validated against this reference list
     from the first sheet.
 
@@ -369,15 +403,15 @@ def _validate_sheet_cities_consistency(
         sheet_title: Name of the sheet currently being validated,
             included in the error message for easier troubleshooting.
         cities: List of city names extracted from the current sheet.
-        connections_cities_check: Reference list of city names built
+        connections_cities_CHECK: Reference list of city names built
             up from the first sheet encountered. Empty before the
             first sheet has been processed.
 
     Raises:
-        ValueError: If 'connections_cities_check' is non-empty and
+        ValueError: If 'connections_cities_CHECK' is non-empty and
             'cities' differs from it in content or ordering.
     """
-    if connections_cities_check and cities != connections_cities_check:
+    if connections_cities_CHECK and cities != connections_cities_CHECK:
         raise ValueError(
             f"ERROR: Sheet '{sheet_title}' in has different/improper city data."
         )
@@ -407,10 +441,10 @@ def _merge_duplicate_cities(
         A tuple '(cities, data)' with duplicates removed:
 
         - cities: List of unique city names, preserving the order of
-          first appearance.
+            first appearance.
         - data: Square connections matrix of shape
-          (len(cities), len(cities)) with duplicate rows and columns
-          merged into their first occurrence via element-wise maximum.
+            (len(cities), len(cities)) with duplicate rows and columns
+            merged into their first occurrence via element-wise maximum.
     """
     unique_cities = {}
     duplicates = []

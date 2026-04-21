@@ -1,3 +1,5 @@
+"""Functions to handle parsing and validation of airport, airline, and connections datasets."""
+
 import csv
 from traceback import format_tb
 
@@ -32,7 +34,7 @@ def verify_city_data_consistency(
 
 
 def get_airport_data(
-    AIRPORTS_DATA_PATH=AIRPORTS_DATA_PATH,
+    airports_data_path=AIRPORTS_DATA_PATH,
 ) -> tuple[list[str], dict[str, dict[str, float]], np.ndarray]:
     """Loads airport location data from a CSV file.
 
@@ -42,7 +44,7 @@ def get_airport_data(
     of each city is retained.
 
     Args:
-        AIRPORTS_DATA_PATH: Path to the airports CSV file. The file must
+        airports_data_path: Path to the airports CSV file. The file must
             contain the headers 'City', 'Latitude', and 'Longitude'.
 
     Returns:
@@ -69,7 +71,7 @@ def get_airport_data(
     airport_cities_CHECK = []
     airport_coords_deg = []
     airport_data = {}
-    with open(AIRPORTS_DATA_PATH, mode="r") as file:
+    with open(airports_data_path, mode="r") as file:
         raw_airport_data = csv.DictReader(file)
         for i in raw_airport_data:
             _validate_airport_data(i)
@@ -87,7 +89,7 @@ def get_airport_data(
 
 
 def _validate_airport_data(
-    airport_data: dict[str, str], AIRPORTS_DATA_PATH=AIRPORTS_DATA_PATH
+    airport_data: dict[str, str], airports_data_path=AIRPORTS_DATA_PATH
 ) -> None:
     """Verifies that an airport's coordinates can be represented as floats.
 
@@ -114,7 +116,7 @@ def _validate_airport_data(
         float(airport_data["Longitude"])
     except ValueError as e:
         raise ValueError(
-            f"Airport '{airport_data['City']}' has erroneous data. Check '{AIRPORTS_DATA_PATH}'\n"
+            f"Airport '{airport_data['City']}' has erroneous data. Check '{airports_data_path}'\n"
             + format_tb(e.__traceback__)[0]
             + e.args[0]
             + "\nEnd of error message."
@@ -122,7 +124,7 @@ def _validate_airport_data(
 
 
 def get_airline_data(
-    AIRLINE_DATA_PATH=AIRLINE_DATA_PATH,
+    airline_data_path=AIRLINE_DATA_PATH,
 ) -> tuple[list[str], dict[str, dict[str, int | float]]]:
     """Loads airline parameter data from a CSV file.
 
@@ -131,7 +133,7 @@ def get_airline_data(
     the returned list so that only the first occurrence is retained.
 
     Args:
-        AIRLINE_DATA_PATH: Path to the airlines CSV file. The file must
+        airline_data_path: Path to the airlines CSV file. The file must
             contain the headers 'Airlines', 'Speed', 'f', and 'p'.
 
     Returns:
@@ -151,11 +153,11 @@ def get_airline_data(
     Raises:
         ValueError: If a row contains a non-integer speed or a
             non-numeric fuel or price factor.
-        FileNotFoundError: If 'AIRLINE_DATA_PATH' does not exist.
+        FileNotFoundError: If 'airline_data_path' does not exist.
     """
     airlines_airlines_CHECK = []
     airline_data = {}
-    with open(AIRLINE_DATA_PATH, mode="r") as file:
+    with open(airline_data_path, mode="r") as file:
         raw_airline_data = csv.DictReader(file)
         for i in raw_airline_data:
             _validate_airline_data(i)
@@ -172,7 +174,7 @@ def get_airline_data(
 
 
 def _validate_airline_data(
-    airline_data: dict[str, str], AIRLINE_DATA_PATH=AIRLINE_DATA_PATH
+    airline_data: dict[str, str], airline_data_path=AIRLINE_DATA_PATH
 ) -> None:
     """Verifies that an airline's parameters have valid numeric types.
 
@@ -190,7 +192,7 @@ def _validate_airline_data(
         airline_data: A parsed CSV row mapping column names to their
             raw string values. Must contain the keys 'Airlines',
             'Speed', 'f', and 'p'.
-        AIRLINE_DATA_PATH: Path to the source CSV file, included in
+        airline_data_path: Path to the source CSV file, included in
             the error message for easier troubleshooting.
 
     Raises:
@@ -204,14 +206,14 @@ def _validate_airline_data(
         _ = 1 / int(airline_data["Speed"])
     except ValueError as e:
         raise ValueError(
-            f"Airline '{airline_data['Airlines']}' has erroneous data. Check '{AIRLINE_DATA_PATH}'\n"
+            f"Airline '{airline_data['Airlines']}' has erroneous data. Check '{airline_data_path}'\n"
             + format_tb(e.__traceback__)[0]
             + e.args[0]
             + "\nEnd of error message."
         ) from None
     except ZeroDivisionError as e:
         raise ValueError(
-            f"Airline '{airline_data['Airlines']}' has a speed of 0. Check '{AIRLINE_DATA_PATH}'\n"
+            f"Airline '{airline_data['Airlines']}' has a speed of 0. Check '{airline_data_path}'\n"
             + format_tb(e.__traceback__)[0]
             + e.args[0]
             + "\nEnd of error message."
@@ -219,7 +221,7 @@ def _validate_airline_data(
 
 
 def get_connections_data(
-    CONNECTIONS_DATA_PATH=CONNECTIONS_DATA_PATH,
+    connections_data_path=CONNECTIONS_DATA_PATH,
 ) -> tuple[list[str], list[str], list[np.ndarray]]:
     """Loads per-airline connection matrices from an Excel workbook.
 
@@ -232,7 +234,7 @@ def get_connections_data(
     stripping the '_connections' suffix.
 
     Args:
-        CONNECTIONS_DATA_PATH: Path to the connections '.xlsx' file.
+        connections_data_path: Path to the connections '.xlsx' file.
             Each sheet must contain a square matrix of 0s and 1s with
             city names as its first row and first column.
 
@@ -260,7 +262,7 @@ def get_connections_data(
         ValueError: If a sheet has mismatched row/column city names,
             is non-square, contains non-boolean values, or lists
             cities that differ from those of preceding sheets.
-        FileNotFoundError: If 'CONNECTIONS_DATA_PATH' does not exist.
+        FileNotFoundError: If 'connections_data_path' does not exist.
     """
     connections_airlines_CHECK = []
     connections_cities_CHECK = []

@@ -15,7 +15,7 @@ def calculate_distances_from_origin(
     origin_airport: str,
     airport_data: dict,
     airport_coordinates: np.ndarray,
-    RETURN_DICTIONARY: bool = False,
+    return_dictionary: bool = False,
 ) -> np.ndarray | tuple[np.ndarray, dict[str, np.float64 | float]]:
     """Calculates distances from a given origin airport to every other city.
 
@@ -31,17 +31,17 @@ def calculate_distances_from_origin(
         airport_coordinates: Array of shape (num_cities, 2) containing
             latitude/longitude pairs in radians, index-aligned with
             airport_data.
-        RETURN_DICTIONARY: If True, also returns a city-keyed dict
+        return_dictionary: If True, also returns a city-keyed dict
             alongside the array. Defaults to False.
 
     Returns:
-        If RETURN_DICTIONARY is False (default):
+        If return_dictionary is False (default):
 
         - distances_from_origin_array: Array of distances from the
             origin to every city, in kilometres, index-aligned with
             airport_data.
 
-        If RETURN_DICTIONARY is True, a tuple
+        If return_dictionary is True, a tuple
         (distances_from_origin_array, distances_from_origin_dict)
         containing the same distances, structured differently:
 
@@ -56,7 +56,7 @@ def calculate_distances_from_origin(
         airport_coordinates,
     )
 
-    if RETURN_DICTIONARY:
+    if return_dictionary:
         distances_from_origin_dict = {}
         for city, distance in zip(
             list(airport_data.keys()), distances_from_origin_array

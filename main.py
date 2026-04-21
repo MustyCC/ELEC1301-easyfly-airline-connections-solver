@@ -109,17 +109,16 @@ def calculate_flight_costs(
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Calculates time of flight, fuel price and ticket price, given airline parameters.
 
-    Applies the standard formulae for a single airline/route pair:
-    flight_time = distance / speed, fuel_price = distance * fuel_f,
-    and ticket_price = distance * price_f. Since the body is pure
-    arithmetic, 'distance' is expected to be a NumPy array, with each
-    output an array of the same shape. Scalars also work at runtime
-    via NumPy broadcasting, but are not typed for this use case.
+    Applies the given formulae to calculate the following parameters
+    for a given route and airline:
+    - flight_time = distance / speed
+    - fuel_price = distance * fuel_f,
+    - ticket_price = distance * price_f.
 
     Args:
-        distance: Distances of the route(s), in kilometres, as a
-            NumPy array.
-        speed: Airline's speed, in km/h.
+        distance: Distances of the routes, in kilometres, as a
+            numpy array.
+        speed: Airline's speed, in km/h. Assumed to be a non-zero integer.
         fuel_f: Airline's fuel factor (fuel cost per km).
         price_f: Airline's ticket price factor (ticket price per km).
 
@@ -272,9 +271,9 @@ def plot_airline_costs(
 ) -> None:
     """Plots total ticket price and fuel consumption per airline.
 
-    Produces a grouped bar chart with two y-axis': ticket price on
-    the left axis, fuel consumption on the right. Used to visualise
-    the output of compute_optimal_airline_costs for a given origin.
+    Produces a bar chart with two y-axis': ticket price on the left
+    axis, fuel consumption on the right. Used to visualise the output
+    of compute_optimal_airline_costs for a given origin.
 
     Args:
         airline_costs: Dict mapping each airline to its optimal fuel

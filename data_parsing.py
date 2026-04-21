@@ -181,6 +181,10 @@ def _validate_airline_data(
     'ValueError' containing the airline name, the offending file
     path, and the original error message so the cause can be traced
     back to the specific row in the source dataset.
+    Also attempts to divide an integer by the value in the 'Speed'
+    field. If 'Speed' is 0, it re-raises the 'ZeroDivisionError' as
+    a 'ValueError', alongside the original error message. This is to
+    ensure all airlines have non-zero speeds.
 
     Args:
         airline_data: A parsed CSV row mapping column names to their
@@ -191,12 +195,13 @@ def _validate_airline_data(
 
     Raises:
         ValueError: If 'Speed' is not an integer or if 'f' or 'p'
-            cannot be converted to 'float'.
+            cannot be converted to 'float', or if 'Speed' = 0.
     """
     try:
         int(airline_data["Speed"])
         float(airline_data["f"])
         float(airline_data["p"])
+        _ = 1 / int(airline_data["Speed"])
     except ValueError as e:
         raise ValueError(
             f"Airline '{airline_data['Airlines']}' has erroneous data. Check '{AIRLINE_DATA_PATH}'\n"
@@ -204,6 +209,13 @@ def _validate_airline_data(
             + e.args[0]
             + "\nEnd of error message."
         ) from None
+    except ZeroDivisionError as e:
+        raise ValueError(
+            f"Airline '{airline_data['Airlines']}' has a speed of 0. Check '{AIRLINE_DATA_PATH}'\n"
+            + format_tb(e.__traceback__)[0]
+            + e.args[0]
+            + "\nEnd of error message."
+        )
 
 
 def get_connections_data(
@@ -345,7 +357,7 @@ def _validate_connections_sheet(sheet_data: list[tuple], sheet_title: str) -> No
             f"ERROR: Sheet '{sheet_title}' has differing city names across rows & columns."
         )
 
-    # Checks data matrix is symmetric, as specified in Mini Project document
+    # Checks shape of data matrix is symmetric, as specified in Mini Project document
     if data.shape[0] != len(cities) or data.shape[1] != len(cities):
         raise ValueError(
             f"Sheet {sheet_title} is not symmetric: {data.shape} size, but there are {len(cities)} cities."

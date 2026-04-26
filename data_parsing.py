@@ -401,36 +401,6 @@ def _extract_connections_data(sheet_data: list[tuple]) -> tuple[list[str], np.nd
     return cities, data
 
 
-def _validate_sheet_cities_consistency(
-    sheet_title: str, cities: list[str], connections_cities_CHECK: list[str]
-) -> None:
-    """Checks that city names across sheets are consistent.
-
-    Used while iterating through the sheets of the connections
-    workbook to confirm that every airline's connection matrix is
-    indexed by the same cities in the same order. On the first sheet
-    'connections_cities_CHECK' will be empty, so no comparison is
-    made; all other sheets are validated against this reference list
-    from the first sheet.
-
-    Args:
-        sheet_title: Name of the sheet currently being validated,
-            included in the error message for easier troubleshooting.
-        cities: List of city names extracted from the current sheet.
-        connections_cities_CHECK: Reference list of city names built
-            up from the first sheet encountered. Empty before the
-            first sheet has been processed.
-
-    Raises:
-        ValueError: If 'connections_cities_CHECK' is non-empty and
-            'cities' differs from it in content or ordering.
-    """
-    if connections_cities_CHECK and cities != connections_cities_CHECK:
-        raise ValueError(
-            f"ERROR: Sheet '{sheet_title}' in has different/improper city data."
-        )
-
-
 def _merge_duplicate_cities(
     cities: list[str], data: np.ndarray
 ) -> tuple[list[str], np.ndarray]:
@@ -483,6 +453,36 @@ def _merge_duplicate_cities(
         cities.pop(dup_inst_idx)
 
     return cities, data
+
+
+def _validate_sheet_cities_consistency(
+    sheet_title: str, cities: list[str], connections_cities_CHECK: list[str]
+) -> None:
+    """Checks that city names across sheets are consistent.
+
+    Used while iterating through the sheets of the connections
+    workbook to confirm that every airline's connection matrix is
+    indexed by the same cities in the same order. On the first sheet
+    'connections_cities_CHECK' will be empty, so no comparison is
+    made; all other sheets are validated against this reference list
+    from the first sheet.
+
+    Args:
+        sheet_title: Name of the sheet currently being validated,
+            included in the error message for easier troubleshooting.
+        cities: List of city names extracted from the current sheet.
+        connections_cities_CHECK: Reference list of city names built
+            up from the first sheet encountered. Empty before the
+            first sheet has been processed.
+
+    Raises:
+        ValueError: If 'connections_cities_CHECK' is non-empty and
+            'cities' differs from it in content or ordering.
+    """
+    if connections_cities_CHECK and cities != connections_cities_CHECK:
+        raise ValueError(
+            f"ERROR: Sheet '{sheet_title}' in has different/improper city data."
+        )
 
 
 if __name__ == "__main__":

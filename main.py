@@ -11,6 +11,29 @@ from data_parsing import (
 )
 
 
+def check_user_city_selection_valid(
+    origin_city_selected: str | None, cities: list[str]
+) -> str:
+    """Validates user input for origin city.
+
+    User is prompted to input an origin city in select_city. If input is
+    non-existent (i.e. user hit Ctrl-C in terminal), or the city name
+    input does not exist in the dataset, an error is raised.s
+
+    Args:
+        origin_city_selected: Origin city name from user input.
+        cities: Validated list of cities from dataset.
+    Raises:
+        ValueError: Raises if origin_city_selected is None, or does not
+        exist in cities.
+    """
+    if origin_city_selected is None:
+        raise ValueError("No city selected.")
+    if origin_city_selected not in cities:
+        raise ValueError("City does not exist in dataset. Invalid selection.")
+    return origin_city_selected
+
+
 def calculate_distances_from_origin(
     origin_airport: str,
     airport_data: dict,
@@ -328,10 +351,15 @@ def main():
         exit()
 
     # Calls the questionary-based input module from city_selector.py
-    origin_airport_city = select_city(cities)
-
-    if origin_airport_city is None:
-        print("No city selected.")
+    # Validates user input
+    try:
+        user_input_city = select_city(cities)
+        origin_airport_city = check_user_city_selection_valid(user_input_city, cities)
+    except ValueError as e:
+        print(e)
+        exit()
+    except Exception as e:
+        print(e)
         exit()
 
     # Only constructing time-of-flight/cost matrices for airlines that have both Airline and Connections data.

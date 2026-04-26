@@ -18,7 +18,7 @@ def check_user_city_selection_valid(
 
     User is prompted to input an origin city in select_city. If input is
     non-existent (i.e. user hit Ctrl-C in terminal), or the city name
-    input does not exist in the dataset, an error is raised.s
+    input does not exist in the dataset, an error is raised.
 
     Args:
         origin_city_selected: Origin city name from user input.
